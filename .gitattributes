@@ -1,0 +1,12 @@
+# 统一换行符：仓库内一律 LF，避免 Windows 检出后脚本在 Unix 上跑不了
+* text=auto eol=lf
+
+# 抓包样本与图片按二进制处理，禁止任何换行转换
+*.bin binary
+*.png binary
+*.jpg binary
+*.zip binary
+
+# 这些文件必须是 LF，否则加了 shebang 的脚本在 Unix 上无法执行
+*.sh text eol=lf
+Dockerfile text eol=lf

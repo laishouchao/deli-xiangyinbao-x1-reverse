@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 抓包与大文件（仓库只保留脱敏后的样本）
+*.cfa
+*.cfa.curf
+*.log
+*.bin
+!captures/*.bin
+
+# 渲染产物
+preview*.png
+*.tmp
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 反编译产物与厂商 App（版权原因不入库）
+*.apk
+*.apktool/
+jadx*/
+dex2jar*/
