@@ -1,4 +1,4 @@
-# 得力「相印包 X1」蓝牙打印协议逆向
+# 得力「相印宝 X1」蓝牙打印协议逆向
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
