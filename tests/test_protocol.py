@@ -5,7 +5,7 @@
 覆盖：
   1. CRC32 与已知值对照
   2. 组帧 -> 解帧 往返零损失
-  3. HELLO 帧是固定常量（并断言其校验字段确实不是 CRC32）
+  3. HELLO 帧是固定常量（并断言其校验字段 = CRC32(payload, 密钥 0x35769521)，2026-12 已破解）
   4. 真实抓包 host-print-job.bin 逐帧 CRC 校验
   5. 真实设备应答 device-responses.bin 的帧语义与 CRC
   6. 用真实位图重建打印作业，字节级零损失
@@ -25,6 +25,11 @@ CMD = dict(HELLO=0x18, BITMAP=0x00, START_PRINT=0x0C, FLUSH=0x1A,
            GET_NAME=0x06, GET_BATTERY=0x10, GET_SN=0x0A, STATUS=0x04, GET_INFO=0x1F)
 NAMES = {v: k for k, v in CMD.items()}
 HELLO_FRAME = bytes.fromhex("0218000400219576351cdf442103")
+# HELLO 校验字段已破解（2026-12，真机实测反解确认）：
+#   zlib.crc32(b"\x21\x95\x76\x35", 0x35769521) == 0x2144DF1C
+# 0x35769521 既是 CRC 初值，也是载荷本身（le32）——官方 App 用它提议新密钥 = 0，
+# 因此后续所有帧都是标准 CRC32（初值 0）。
+HELLO_CRC_KEY = 0x35769521
 FLUSH_PAYLOAD = b"\xf0\x00"
 
 fail = 0
@@ -43,8 +48,8 @@ def frame(cmd, sub, payload=b""):
             + struct.pack("<I", zlib.crc32(p) & 0xFFFFFFFF) + bytes([END]))
 
 
-def parse(buf):
-    """把字节流切成帧，返回 [(cmd, sub, payload, crc_ok)]"""
+def parse(buf, key=0):
+    """把字节流切成帧，返回 [(cmd, sub, payload, crc_ok)]；key 为 CRC 初值（密钥）"""
     out, i, n = [], 0, len(buf)
     while i + 10 <= n:
         if buf[i] != START:
@@ -58,7 +63,7 @@ def parse(buf):
             continue
         pl = buf[i + 5:i + 5 + ln]
         want = struct.unpack("<I", buf[i + 5 + ln:i + 9 + ln])[0]
-        out.append((cmd, sub, pl, (zlib.crc32(pl) & 0xFFFFFFFF) == want))
+        out.append((cmd, sub, pl, (zlib.crc32(pl, key) & 0xFFFFFFFF) == want))
         i = end
     return out
 
@@ -83,20 +88,18 @@ ok(p[0][0] == CMD["BITMAP"] and p[0][1] == 8, "cmd/sub 还原正确")
 ok(p[0][2] == payload, "载荷零损失")
 
 # ---------------------------------------------------------------- 3. HELLO
-print("\n3) HELLO 帧：固定常量 + 校验字段非 CRC32")
+print("\n3) HELLO 帧：固定常量 + 校验字段 = CRC32(payload, 密钥 0x35769521)")
 ok(len(HELLO_FRAME) == 14, "HELLO 帧 14 字节")
 hp = HELLO_FRAME[5:9]
 in_frame = struct.unpack("<I", HELLO_FRAME[9:13])[0]
+ok(in_frame == (zlib.crc32(hp, HELLO_CRC_KEY) & 0xFFFFFFFF),
+   "帧内校验 0x%08X == CRC32(payload, 0x35769521)（密钥即载荷 le32 本身）"
+   % in_frame)
 ok(in_frame != (zlib.crc32(hp) & 0xFFFFFFFF),
-   "帧内校验 0x%08X != CRC32(payload) 0x%08X（确认非标准 CRC32）"
-   % (in_frame, zlib.crc32(hp) & 0xFFFFFFFF))
-# 穷举整帧所有连续切片，确认无一命中 -> 排除"载荷取错切片"
-hit = [s for s in range(len(HELLO_FRAME)) for e in range(s + 1, len(HELLO_FRAME) + 1)
-       if struct.pack("<I", zlib.crc32(HELLO_FRAME[s:e]) & 0xFFFFFFFF) == HELLO_FRAME[9:13]]
-ok(not hit, "穷举全部 %d 种切片均无 CRC32 命中"
-   % (len(HELLO_FRAME) * (len(HELLO_FRAME) + 1) // 2))
-parsed = parse(HELLO_FRAME)
-ok(len(parsed) == 1 and parsed[0][0] == CMD["HELLO"], "HELLO 能被正确切出（cmd=0x18）")
+   "标准 CRC32（初值 0）不命中 -> 初值必须用密钥 0x35769521")
+parsed = parse(HELLO_FRAME, key=HELLO_CRC_KEY)
+ok(len(parsed) == 1 and parsed[0][0] == CMD["HELLO"] and parsed[0][3],
+   "HELLO 能被正确切出且 CRC 通过（cmd=0x18）")
 
 # ---------------------------------------------------------------- 4. 主机抓包
 print("\n4) 真实抓包 host-print-job.bin 逐帧校验")
@@ -107,13 +110,17 @@ else:
     buf = open(hp_path, "rb").read()
     frames = parse(buf)
 
-    # HELLO 的校验字段非 CRC32（见 3.1 节），统计时要单独摘出来
+    # HELLO 的校验字段 = CRC32(payload, 0x35769521)（见 3.1 节），单独用密钥校验
+    frames_hk = parse(buf, key=HELLO_CRC_KEY)
     hello = [x for x in frames if x[0] == CMD["HELLO"]]
+    hello_hk = [x for x in frames_hk if x[0] == CMD["HELLO"]]
     other = [x for x in frames if x[0] != CMD["HELLO"]]
     ok(all(x[3] for x in other),
        "除 HELLO 外 %d/%d 帧 CRC 通过" % (sum(1 for x in other if x[3]), len(other)))
+    ok(hello_hk and all(x[3] for x in hello_hk),
+       "%d 个 HELLO 帧校验 = CRC32(payload, 0x35769521)（复现 3.1 节结论）" % len(hello_hk))
     ok(hello and not any(x[3] for x in hello),
-       "%d 个 HELLO 帧的校验字段均非 CRC32（复现 3.1 节结论）" % len(hello))
+       "同帧用标准 CRC32（初值 0）校验全部失败（印证密钥必要性）" if hello else "无 HELLO 帧")
 
     covered = sum(len(x[2]) + 10 for x in frames)
     ok(covered / len(buf) > 0.95, "帧覆盖字节 %.1f%%" % (covered / len(buf) * 100))

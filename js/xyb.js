@@ -62,8 +62,9 @@ const END = 0x03
 const WIDTH_DOTS = 384
 const WIDTH_BYTES = 48
 // HELLO 帧：官方 App 每次连接/打印前固定发送，共 14 字节。
-// 其校验字段不是 CRC32(payload)（各种切片都对不上），属厂商自定义，
-// 因此整帧原样重放，不走 frame() 组帧。
+// 2026-12 已破解：校验字段 = CRC32(payload, 密钥 0x35769521)，密钥即载荷本身的 le32。
+// HELLO 实质是密钥握手：官方 App 提议新密钥 = 0x35769521 ^ 0x35769521 = 0，
+// 因此后续所有帧都是标准 CRC32（初值 0）。见 docs/PROTOCOL.md 3.1 节。
 const HELLO_TOKEN = [0x21, 0x95, 0x76, 0x35]
 const HELLO_FRAME = new Uint8Array([
   0x02, 0x18, 0x00, 0x04, 0x00,
