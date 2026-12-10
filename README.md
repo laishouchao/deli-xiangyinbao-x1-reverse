@@ -108,6 +108,16 @@ await printer.printBitmap(bitmap, rows)
 
 要点与坑详见 [`docs/MINI-PROGRAM.md`](docs/MINI-PROGRAM.md)；协议回归测试 `node js/test-protocol.js`（无需硬件）。
 
+**JS 协议核心已真机验证**（2026-12）：`js/test-print-js.js` 用 npm `qrcode` 生成
+二维码矩阵、与文字条带并排排版，经 `buildPrintJob` 组帧后由
+`python/send_js_frames.py`（纯蓝牙传输层，不参与协议）发往真机，
+成功打印「二维码 + 旁边一行字」标签。复现：
+
+```bash
+cd js && npm install qrcode && node test-print-js.js   # 组版 + 组帧 -> job.bin
+python python/send_js_frames.py                        # 发往真机打印
+```
+
 ---
 
 ## 目录结构
@@ -117,9 +127,15 @@ docs/PROTOCOL.md        完整协议规格（核心成果）
 docs/REVERSING-NOTES.md 逆向过程复盘与踩坑记录
 docs/MINI-PROGRAM.md    微信小程序集成指南
 python/xyb.py           一体化 CLI：扫描/查询/打印（2026-12 真机验证，双通道自动探测）
+python/send_js_frames.py  JS 组帧结果(job.bin)真机发送脚本（纯蓝牙传输层）
 python/xyb_pc.py        PC 端直连打印 CLI（BLE + SPP 手工通道）
 python/xyb_ble.py       精简版 BLE 实测脚本
 js/xyb.js               纯协议实现（无平台依赖，可直接跑在浏览器/小程序/Node）
+js/xyb-protocol.js      协议核心（小程序三件套之一，含 HELLO CRC 密钥结论）
+js/xyb-ble-mp.js        微信小程序 BLE 适配层（writeType=write 强制、通道探测）
+js/render-label.js      Canvas 渲染文字 -> 384px 1bpp 位图
+js/test-protocol.js     协议回归测试（对照真机抓包字节，无需硬件）
+js/test-print-js.js     JS 全链路真机打印测试（QR+文字排版 -> job.bin）
 js/xyb-protocol.js      小程序版协议核心（组帧/CRC/打印任务/流解析）
 js/xyb-ble-mp.js        微信小程序 wx.* BLE 适配层
 js/render-label.js      小程序 Canvas → 384px 1bpp 位图渲染
